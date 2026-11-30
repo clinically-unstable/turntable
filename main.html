@@ -35,11 +35,13 @@
     .controls {
       display: flex;
       justify-content: center;
+      flex-wrap: wrap;
       gap: .75rem;
       margin-bottom: 1rem;
     }
 
-    button {
+    button,
+    .upload-button {
       border: 0;
       border-radius: 10px;
       padding: .75rem 1.25rem;
@@ -50,13 +52,22 @@
       cursor: pointer;
     }
 
-    button:hover:not(:disabled) { background: #244bc5; }
+    button:hover:not(:disabled),
+    .upload-button:hover { background: #244bc5; }
+
     button:disabled { opacity: .55; cursor: not-allowed; }
 
     #stop-button { background: #596579; }
-    #status { min-height: 1.5em; margin: .75rem 0 1rem; color: #5b6578; }
+    #file-input { display: none; }
 
-    #webcam-container canvas {
+    #status {
+      min-height: 1.5em;
+      margin: .75rem 0 1rem;
+      color: #5b6578;
+    }
+
+    #webcam-container canvas,
+    #uploaded-image {
       display: block;
       width: min(100%, 320px);
       height: auto;
@@ -87,11 +98,14 @@
 <body>
   <main>
     <h1>Image Classifier</h1>
-    <p class="hint">Start the camera to see what the model recognizes.</p>
+    <p class="hint">Use the camera or upload an image.</p>
 
     <div class="controls">
       <button id="start-button" type="button">Start camera</button>
       <button id="stop-button" type="button" disabled>Stop</button>
+
+      <label class="upload-button" for="file-input">Upload image</label>
+      <input id="file-input" type="file" accept="image/*" />
     </div>
 
     <p id="status" role="status" aria-live="polite">Ready to start.</p>
@@ -100,10 +114,12 @@
   </main>
 
   <script>
-    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/vxKNnD-T6/";
+    const MODEL_URL =
+      "https://teachablemachine.withgoogle.com/models/vxKNnD-T6/";
 
     const startButton = document.getElementById("start-button");
     const stopButton = document.getElementById("stop-button");
+    const fileInput = document.getElementById("file-input");
     const status = document.getElementById("status");
     const webcamContainer = document.getElementById("webcam-container");
     const labelContainer = document.getElementById("label-container");
@@ -112,9 +128,33 @@
     let webcam;
     let animationId;
     let isRunning = false;
+    let uploadedImageUrl = null;
 
     startButton.addEventListener("click", start);
     stopButton.addEventListener("click", stop);
+    fileInput.addEventListener("change", classifyFile);
+
+    async function loadModel() {
+      if (!model) {
+        status.textContent = "Loading model…";
+        model = await tmImage.load(
+          MODEL_URL + "model.json",
+          MODEL_URL + "metadata.json"
+        );
+      }
+
+      return model;
+    }
+
+    function createPredictionRows() {
+      labelContainer.replaceChildren();
+
+      for (let i = 0; i < model.getTotalClasses(); i++) {
+        const row = document.createElement("div");
+        row.className = "prediction";
+        labelContainer.appendChild(row);
+      }
+    }
 
     async function start() {
       if (isRunning) return;
@@ -124,11 +164,11 @@
       status.textContent = "Loading model…";
 
       try {
-        if (!model) {
-          model = await tmImage.load(
-            MODEL_URL + "model.json",
-            MODEL_URL + "metadata.json"
-          );
+        await loadModel();
+
+        if (uploadedImageUrl) {
+          URL.revokeObjectURL(uploadedImageUrl);
+          uploadedImageUrl = null;
         }
 
         webcam = new tmImage.Webcam(320, 320, true);
@@ -136,16 +176,9 @@
         await webcam.play();
 
         webcamContainer.replaceChildren(webcam.canvas);
-        labelContainer.replaceChildren();
-
-        for (let i = 0; i < model.getTotalClasses(); i++) {
-          const row = document.createElement("div");
-          row.className = "prediction";
-          labelContainer.appendChild(row);
-        }
+        createPredictionRows();
 
         isRunning = true;
-        startButton.disabled = true;
         stopButton.disabled = false;
         status.textContent = "Camera is running.";
         animationId = requestAnimationFrame(predictLoop);
@@ -169,14 +202,7 @@
       try {
         webcam.update();
         const predictions = await model.predict(webcam.canvas);
-
-        predictions.forEach((prediction, index) => {
-          const row = labelContainer.children[index];
-          if (row) {
-            row.textContent =
-              `${prediction.className}: ${(prediction.probability * 100).toFixed(1)}%`;
-          }
-        });
+        displayPredictions(predictions);
       } catch (error) {
         console.error(error);
         status.classList.add("error");
@@ -208,6 +234,57 @@
       stopButton.disabled = true;
       status.classList.remove("error");
       status.textContent = "Camera stopped.";
+    }
+
+    async function classifyFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      stop();
+
+      status.classList.remove("error");
+      status.textContent = "Loading image and model…";
+
+      try {
+        await loadModel();
+
+        if (uploadedImageUrl) {
+          URL.revokeObjectURL(uploadedImageUrl);
+        }
+
+        uploadedImageUrl = URL.createObjectURL(file);
+
+        const image = new Image();
+        image.id = "uploaded-image";
+        image.alt = "Uploaded image";
+        image.src = uploadedImageUrl;
+
+        await image.decode();
+
+        webcamContainer.replaceChildren(image);
+        createPredictionRows();
+
+        const predictions = await model.predict(image);
+        displayPredictions(predictions);
+
+        status.textContent = "Image classified.";
+      } catch (error) {
+        console.error(error);
+        status.classList.add("error");
+        status.textContent = "Could not load or classify the image.";
+      } finally {
+        fileInput.value = "";
+      }
+    }
+
+    function displayPredictions(predictions) {
+      predictions.forEach((prediction, index) => {
+        const row = labelContainer.children[index];
+        if (row) {
+          row.textContent =
+            `${prediction.className}: ${(prediction.probability * 100).toFixed(1)}%`;
+        }
+      });
     }
   </script>
 </body>
