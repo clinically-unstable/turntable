@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Image Classifier</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+      display: grid;
+      place-items: center;
+      background: #f3f6fb;
+      color: #172033;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+
+    main {
+      width: min(100%, 520px);
+      padding: 2rem;
+      text-align: center;
+      background: white;
+      border-radius: 20px;
+      box-shadow: 0 12px 40px rgb(22 34 58 / 12%);
+    }
+
+    h1 { margin: 0 0 .5rem; }
+    .hint { margin: 0 0 1.5rem; color: #5b6578; }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: .75rem;
+      margin-bottom: 1rem;
+    }
+
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: .75rem 1.25rem;
+      color: white;
+      background: #315eea;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: #244bc5; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+
+    #stop-button { background: #596579; }
+    #status { min-height: 1.5em; margin: .75rem 0 1rem; color: #5b6578; }
+
+    #webcam-container canvas {
+      display: block;
+      width: min(100%, 320px);
+      height: auto;
+      margin: 0 auto;
+      border-radius: 12px;
+      background: #e9edf4;
+    }
+
+    #label-container {
+      display: grid;
+      gap: .5rem;
+      margin-top: 1rem;
+      text-align: left;
+    }
+
+    .prediction {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: .65rem .8rem;
+      border-radius: 8px;
+      background: #f3f6fb;
+    }
+
+    .error { color: #b42318 !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Image Classifier</h1>
+    <p class="hint">Start the camera to see what the model recognizes.</p>
+
+    <div class="controls">
+      <button id="start-button" type="button">Start camera</button>
+      <button id="stop-button" type="button" disabled>Stop</button>
+    </div>
+
+    <p id="status" role="status" aria-live="polite">Ready to start.</p>
+    <div id="webcam-container"></div>
+    <div id="label-container" aria-live="polite"></div>
+  </main>
+
+  <script>
+    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/vxKNnD-T6/";
+
+    const startButton = document.getElementById("start-button");
+    const stopButton = document.getElementById("stop-button");
+    const status = document.getElementById("status");
+    const webcamContainer = document.getElementById("webcam-container");
+    const labelContainer = document.getElementById("label-container");
+
+    let model;
+    let webcam;
+    let animationId;
+    let isRunning = false;
+
+    startButton.addEventListener("click", start);
+    stopButton.addEventListener("click", stop);
+
+    async function start() {
+      if (isRunning) return;
+
+      startButton.disabled = true;
+      status.classList.remove("error");
+      status.textContent = "Loading model…";
+
+      try {
+        if (!model) {
+          model = await tmImage.load(
+            MODEL_URL + "model.json",
+            MODEL_URL + "metadata.json"
+          );
+        }
+
+        webcam = new tmImage.Webcam(320, 320, true);
+        await webcam.setup();
+        await webcam.play();
+
+        webcamContainer.replaceChildren(webcam.canvas);
+        labelContainer.replaceChildren();
+
+        for (let i = 0; i < model.getTotalClasses(); i++) {
+          const row = document.createElement("div");
+          row.className = "prediction";
+          labelContainer.appendChild(row);
+        }
+
+        isRunning = true;
+        startButton.disabled = true;
+        stopButton.disabled = false;
+        status.textContent = "Camera is running.";
+        animationId = requestAnimationFrame(predictLoop);
+      } catch (error) {
+        console.error(error);
+        status.classList.add("error");
+        status.textContent =
+          "Could not start the camera or load the model. Check camera permissions and try again.";
+        startButton.disabled = false;
+
+        if (webcam) {
+          webcam.stop();
+          webcam = null;
+        }
+      }
+    }
+
+    async function predictLoop() {
+      if (!isRunning) return;
+
+      try {
+        webcam.update();
+        const predictions = await model.predict(webcam.canvas);
+
+        predictions.forEach((prediction, index) => {
+          const row = labelContainer.children[index];
+          if (row) {
+            row.textContent =
+              `${prediction.className}: ${(prediction.probability * 100).toFixed(1)}%`;
+          }
+        });
+      } catch (error) {
+        console.error(error);
+        status.classList.add("error");
+        status.textContent = "Prediction failed. Stop the camera and try again.";
+        stop();
+        return;
+      }
+
+      if (isRunning) {
+        animationId = requestAnimationFrame(predictLoop);
+      }
+    }
+
+    function stop() {
+      isRunning = false;
+
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+        animationId = null;
+      }
+
+      if (webcam) {
+        webcam.stop();
+        webcam = null;
+      }
+
+      webcamContainer.replaceChildren();
+      startButton.disabled = false;
+      stopButton.disabled = true;
+      status.classList.remove("error");
+      status.textContent = "Camera stopped.";
+    }
+  </script>
+</body>
+</html>
