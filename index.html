@@ -97,8 +97,8 @@
 </head>
 <body>
   <main>
-    <h1>Image Classifier</h1>
-    <p class="hint">Use the camera or upload an image.</p>
+    <h1>what kind of water is this</h1>
+    <p class="hint">christian read this please</p>
 
     <div class="controls">
       <button id="start-button" type="button">Start camera</button>
@@ -266,8 +266,6 @@
 
         const predictions = await model.predict(image);
         displayPredictions(predictions);
-
-        status.textContent = "Image classified.";
       } catch (error) {
         console.error(error);
         status.classList.add("error");
